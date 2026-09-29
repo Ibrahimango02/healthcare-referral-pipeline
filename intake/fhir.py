@@ -22,7 +22,7 @@ from .models import ExtractedFields, FhirWriteResult, ParsedReferral, ReviewDeci
 
 MRN_SYSTEM = "urn:referral-intake:mrn"  # replace with the facility's real OID/URI
 MSG_SYSTEM = "urn:referral-intake:hl7-message-control-id"
-NPI_SYSTEM = "http://hl7.org/fhir/sid/us-npi"
+NPI_SYSTEM = "http://hl7.org/fhir/sid/us-npi"       # US-only
 
 
 def build_bundle(ref: ParsedReferral, ext: ExtractedFields, review: Optional[ReviewDecision]) -> dict:
@@ -74,6 +74,7 @@ def build_bundle(ref: ParsedReferral, ext: ExtractedFields, review: Optional[Rev
         requester = {"reference": prac_id}
 
     priority = (ext.urgency or ref.hl7_priority)
+
     service_request = {
         "resourceType": "ServiceRequest",
         "identifier": [{"system": MSG_SYSTEM, "value": ref.message_control_id}],
@@ -133,6 +134,7 @@ def post_bundle(bundle: dict, base_url: str, client: Optional[httpx.Client] = No
     locations = [e.get("response", {}).get("location", "") for e in body.get("entry", [])]
     return FhirWriteResult(
         patient_ref=_strip_history(locations[0]),
+        prac_ref=_strip_history(locations[1]),
         service_request_ref=_strip_history(locations[-1]),
         mode="server",
     )
@@ -150,6 +152,7 @@ def write_bundle_to_file(bundle: dict, message_control_id: str, out_dir: str = "
     target.write_text(json.dumps(bundle, indent=2))
     return FhirWriteResult(
         patient_ref=f"file:{target}#Patient",
+        prac_ref=f"file:{target}#Practitioner",
         service_request_ref=f"file:{target}#ServiceRequest",
         mode="file",
     )

@@ -1,0 +1,8 @@
+# .dockerignore
+env/
+.env
+.git/
+out/
+samples/
+__pycache__/
+*.pyc

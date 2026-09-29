@@ -1,0 +1,8 @@
+MSH|^~\&|EMR|LAKESIDE_SPORTS_MED|INTAKE|CITY_IMAGING|20260927091500||REF^I12|REF0004|P|2.5
+RF1|A^Accepted|U^Urgent|RAD^Radiology|||REF-20260927-004|20260927
+PRD|RP|Nguyen^Linh^^^Dr.|500 University Ave^^Toronto^ON^M5G1X5||||1234567893^^^NPI
+PID|1||MRN55321^^^LAKESIDE_SPORTS_MED^MR||Martins^Carlos^R||19970630|M|||12 Bloor St W^^Toronto^ON^M4W1A8||4165550142
+DG1|1||S83.511A^Sprain of anterior cruciate ligament of right knee, initial encounter^I10
+NTE|1||22-year-old recreational soccer player, twisted right knee during a game 4 days ago, immediate swelling and a popping sensation, unable to bear weight afterward.
+NTE|2||Plain x-ray of the right knee was already obtained in the ED and was unremarkable for fracture.
+NTE|3||Positive Lachman and anterior drawer tests on exam, high suspicion for ACL tear, possible meniscal involvement. Requesting MRI right knee without contrast to confirm before ortho referral. Patient is a competitive athlete, would like this expedited.

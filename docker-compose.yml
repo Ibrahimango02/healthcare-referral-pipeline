@@ -3,13 +3,54 @@
 #   Temporal UI:  http://localhost:8233
 #   FHIR base:    http://localhost:8080/fhir   (set FHIR_BASE_URL to this)
 services:
+  # Both temporal and fhir run as non-root users inside their images (uid 1000
+  # and 65532 respectively), but a freshly created named volume is owned by
+  # root by default, which blocks either process from writing to it. This
+  # one-off container fixes permissions on both volumes before they start.
+  volume-init:
+    image: busybox
+    command: [ "sh", "-c", "chmod -R 777 /temporal-data /fhir-data" ]
+    volumes:
+      - temporal-data:/temporal-data
+      - fhir-data:/fhir-data
+
   temporal:
     image: temporalio/temporal:latest
-    command: ["server", "start-dev", "--ip", "0.0.0.0"]
+    # --db-filename persists workflow history to a SQLite file on the volume
+    # below, instead of the default in-memory store that's lost on exit.
+    command: [ "server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db" ]
     ports:
       - "7233:7233"
       - "8233:8233"
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    volumes:
+      - temporal-data:/data
   fhir:
     image: hapiproject/hapi:latest
     ports:
       - "8080:8080"
+    # The image's default datasource is an in-memory H2 DB (jdbc:h2:mem:...),
+    # so nothing is ever written to disk unless this is overridden to a
+    # file-backed URL, which is what actually makes /data/h2 worth mounting.
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/h2/hapi
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    volumes:
+      - fhir-data:/data
+
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      FHIR_BASE_URL: http://fhir:8080/fhir
+    depends_on: [ temporal, fhir ]
+    restart: unless-stopped
+
+volumes:
+  temporal-data:
+  fhir-data:

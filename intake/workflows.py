@@ -17,8 +17,8 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from .activities import (
-        extract_fields,
         parse_hl7,
+        extract_fields,
         validate_referral,
         write_fhir,
     )

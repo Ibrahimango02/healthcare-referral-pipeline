@@ -36,6 +36,7 @@ def _field(seg: hl7.Segment, idx: int, comp: int = 1) -> Optional[str]:
 
 
 def _first(msg: hl7.Message, name: str) -> Optional[hl7.Segment]:
+    """safety function that wraps msg.segnment() and returns None on KeyError"""
     try:
         return msg.segment(name)
     except KeyError:
@@ -43,23 +44,25 @@ def _first(msg: hl7.Message, name: str) -> Optional[hl7.Segment]:
 
 
 def parse_referral(raw: str) -> ParsedReferral:
-    # HL7 uses \r as the segment separator; files on disk usually have \n.
+    # hl7.parse() expects \r as the segment separator; files on disk usually have \n.
     text = raw.replace("\r\n", "\r").replace("\n", "\r").strip()
     try:
         msg = hl7.parse(text)
     except Exception as e:  # hl7 raises a few different exception types
         raise HL7ParseError(f"not a valid HL7 v2 message: {e}") from e
 
+    # checking for MSH and PID, other segments optional
     msh = _first(msg, "MSH")
     pid = _first(msg, "PID")
     if msh is None or pid is None:
         raise HL7ParseError("message is missing MSH or PID segment")
 
-    # MSH is special: MSH-1 is the field separator, so MSH-10 is index 10 here.
+    # an empty MSH-10 raises because the ID is needed for the workflow ID
     control_id = _field(msh, 10)
     if not control_id:
         raise HL7ParseError("MSH-10 (message control ID) is empty")
 
+    # date of birth
     dob_raw = _field(pid, 7)
     dob = None
     if dob_raw:

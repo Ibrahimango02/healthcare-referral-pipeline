@@ -11,7 +11,7 @@ import re
 from .models import ExtractedFields, ParsedReferral, ValidationResult
 
 CONFIDENCE_THRESHOLD = 0.8
-_ICD10 = re.compile(r"^[A-TV-Z][0-9][0-9AB](\.[0-9A-TV-Z]{1,4})?$")
+_ICD10 = re.compile(r"^[A-Z][0-9][0-9AB](\.[0-9A-TV-Z]{1,4})?$")
 _URGENCY_RANK = {"routine": 0, "urgent": 1, "stat": 2}
 
 
@@ -33,9 +33,9 @@ def npi_is_valid(npi: str) -> bool:
 def validate(ref: ParsedReferral, ext: ExtractedFields) -> ValidationResult:
     errors: list[str] = []
     review: list[str] = []
-    p = ref.patient
-
+    
     # Hard requirements: without these we can't identify the patient.
+    p = ref.patient
     if not p.mrn:
         errors.append("missing patient MRN (PID-3)")
     if not p.family_name or not p.given_name:

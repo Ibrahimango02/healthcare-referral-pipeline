@@ -7,3 +7,4 @@ info.md
 
 env/
 .env/
+.env.example

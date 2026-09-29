@@ -99,6 +99,7 @@ class IntakeStatus(str, Enum):
 
 class FhirWriteResult(BaseModel):
     patient_ref: str
+    prac_ref: str
     service_request_ref: str
     mode: str  # "server" or "file"
 

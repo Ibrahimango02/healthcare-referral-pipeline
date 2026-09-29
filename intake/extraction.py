@@ -34,7 +34,10 @@ _TOOL = {
                 "enum": ["routine", "urgent", "stat", None],
                 "description": "Clinical urgency implied by the notes, independent of any coded priority.",
             },
-            "suspected_conditions": {"type": "array", "items": {"type": "string"}},
+            "suspected_conditions": {
+                "type": "array", 
+                "items": {"type": "string"}
+            },
             "missing_information": {
                 "type": "array",
                 "items": {"type": "string"},
@@ -80,6 +83,7 @@ def extract_with_llm(ref: ParsedReferral) -> ExtractedFields:
         tool_choice={"type": "tool", "name": _TOOL["name"]},
         messages=[{"role": "user", "content": _prompt(ref)}],
     )
+    
     block = next(b for b in resp.content if b.type == "tool_use")
     return ExtractedFields(**block.input, extractor=f"anthropic:{DEFAULT_MODEL}")
 
