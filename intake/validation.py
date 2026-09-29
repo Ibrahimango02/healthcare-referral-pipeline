@@ -12,7 +12,7 @@ from .models import ExtractedFields, ParsedReferral, ValidationResult
 
 CONFIDENCE_THRESHOLD = 0.8
 _ICD10 = re.compile(r"^[A-Z][0-9][0-9AB](\.[0-9A-TV-Z]{1,4})?$")
-_URGENCY_RANK = {"routine": 0, "urgent": 1, "stat": 2}
+_PRIORITY_RANK = {"routine": 0, "urgent": 1, "asap": 2, "stat": 3}
 
 
 def npi_is_valid(npi: str) -> bool:
@@ -60,10 +60,10 @@ def validate(ref: ParsedReferral, ext: ExtractedFields) -> ValidationResult:
         review.append(f"extraction confidence {ext.confidence:.2f} is below {CONFIDENCE_THRESHOLD}")
 
     # Safety net: the notes sound more urgent than the coded priority.
-    if ref.hl7_priority and ext.urgency:
-        if _URGENCY_RANK[ext.urgency.value] > _URGENCY_RANK[ref.hl7_priority.value]:
+    if ref.hl7_priority and ext.priority:
+        if _PRIORITY_RANK[ext.priority.value] > _PRIORITY_RANK[ref.hl7_priority.value]:
             review.append(
-                f"notes suggest '{ext.urgency.value}' but referral is coded '{ref.hl7_priority.value}'"
+                f"notes suggest '{ext.priority.value}' but referral is coded '{ref.hl7_priority.value}'"
             )
 
     for item in ext.missing_information:

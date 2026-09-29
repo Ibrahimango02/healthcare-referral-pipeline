@@ -27,7 +27,7 @@ NPI_SYSTEM = "http://hl7.org/fhir/sid/us-npi"       # US-only
 
 def build_bundle(ref: ParsedReferral, ext: ExtractedFields, review: Optional[ReviewDecision]) -> dict:
     p = ref.patient
-    patient_id, prac_id, sr_id = (f"urn:uuid:{uuid.uuid4()}" for _ in range(3))
+    patient_id, sr_id = (f"urn:uuid:{uuid.uuid4()}" for _ in range(2))
     mrn_system = f"{MRN_SYSTEM}:{p.assigning_authority}" if p.assigning_authority else MRN_SYSTEM
 
     patient = {
@@ -54,33 +54,58 @@ def build_bundle(ref: ParsedReferral, ext: ExtractedFields, review: Optional[Rev
     ]
 
     requester = None
-    prov = ref.referring_provider
-    if prov and prov.npi:
+    performer = None
+
+    ref_prov = ref.referring_provider
+    ref_to_prov = ref.referred_to_provider
+
+    if ref_prov and ref_prov.npi:
+        ref_prac_id = f"urn:uuid:{uuid.uuid4()}"
         entries.append(
             {
-                "fullUrl": prac_id,
+                "fullUrl": ref_prac_id,
                 "resource": {
                     "resourceType": "Practitioner",
-                    "identifier": [{"system": NPI_SYSTEM, "value": prov.npi}],
-                    "name": [{"family": prov.family_name, "given": [prov.given_name]}],
+                    "identifier": [{"system": NPI_SYSTEM, "value": ref_prov.npi}],
+                    "name": [{"family": ref_prov.family_name, "given": [ref_prov.given_name]}],
                 },
                 "request": {
                     "method": "POST",
                     "url": "Practitioner",
-                    "ifNoneExist": f"identifier={NPI_SYSTEM}|{prov.npi}",
+                    "ifNoneExist": f"identifier={NPI_SYSTEM}|{ref_prov.npi}",
                 },
             }
         )
-        requester = {"reference": prac_id}
+        requester = {"reference": ref_prac_id}
 
-    priority = (ext.urgency or ref.hl7_priority)
+    if ref_to_prov and ref_to_prov.npi:
+        ref_to_prac_id = f"urn:uuid:{uuid.uuid4()}"
+        entries.append(
+            {
+                "fullUrl": ref_to_prac_id,
+                "resource": {
+                    "resourceType": "Practitioner",
+                    "identifier": [{"system": NPI_SYSTEM, "value": ref_to_prov.npi}],
+                    "name": [{"family": ref_to_prov.family_name, "given": [ref_to_prov.given_name]}],
+                },
+                "request": {
+                    "method": "POST",
+                    "url": "Practitioner",
+                    "ifNoneExist": f"identifier={NPI_SYSTEM}|{ref_to_prov.npi}",
+                },
+            }
+        )
+        performer = {"reference": ref_to_prac_id}
+
+    priority = (ext.priority or ref.hl7_priority)
 
     service_request = {
         "resourceType": "ServiceRequest",
         "identifier": [{"system": MSG_SYSTEM, "value": ref.message_control_id}],
         "status": "active",
         "intent": "order",
-        "priority": {"routine": "routine", "urgent": "urgent", "stat": "stat"}.get(
+        # Matches FHIR's own request-priority ValueSet: routine | urgent | asap | stat.
+        "priority": {"routine": "routine", "urgent": "urgent", "asap": "asap", "stat": "stat"}.get(
             priority.value if priority else "", "routine"
         ),
         "subject": {"reference": patient_id},
@@ -92,6 +117,8 @@ def build_bundle(ref: ParsedReferral, ext: ExtractedFields, review: Optional[Rev
     }
     if requester:
         service_request["requester"] = requester
+    if performer:
+        service_request["performer"] = performer
     if ext.body_site:
         service_request["bodySite"] = [{"text": ext.body_site}]
     if ext.clinical_indication:
@@ -130,11 +157,27 @@ def post_bundle(bundle: dict, base_url: str, client: Optional[httpx.Client] = No
         if own_client:
             client.close()
 
-    # Response entries line up with request entries: Patient first, ServiceRequest last.
+    # Response entries line up 1:1 with request entries (guaranteed by the FHIR
+    # transaction spec), in the order build_bundle constructed them: Patient,
+    # then the referring provider's Practitioner (if any), then the
+    # referred-to provider's Practitioner (if any), then ServiceRequest. So we
+    # walk both lists together instead of assuming a fixed entry count.
+
     locations = [e.get("response", {}).get("location", "") for e in body.get("entry", [])]
+    referring_prac_ref = referred_to_prac_ref = None
+    practitioners_seen = 0
+    for entry, location in zip(bundle["entry"], locations):
+        if entry["resource"]["resourceType"] == "Practitioner":
+            practitioners_seen += 1
+            if practitioners_seen == 1:
+                referring_prac_ref = _strip_history(location)
+            else:
+                referred_to_prac_ref = _strip_history(location)
+
     return FhirWriteResult(
         patient_ref=_strip_history(locations[0]),
-        prac_ref=_strip_history(locations[1]),
+        referring_prac_ref=referring_prac_ref,
+        referred_to_prac_ref=referred_to_prac_ref,
         service_request_ref=_strip_history(locations[-1]),
         mode="server",
     )
@@ -150,9 +193,11 @@ def write_bundle_to_file(bundle: dict, message_control_id: str, out_dir: str = "
     path.mkdir(exist_ok=True)
     target = path / f"{message_control_id}.bundle.json"
     target.write_text(json.dumps(bundle, indent=2))
+    practitioner_count = sum(1 for e in bundle["entry"] if e["resource"]["resourceType"] == "Practitioner")
     return FhirWriteResult(
         patient_ref=f"file:{target}#Patient",
-        prac_ref=f"file:{target}#Practitioner",
+        prac_ref=f"file:{target}#Practitioner" if practitioner_count >= 1 else None,
+        referred_to_prac_ref=f"file:{target}#Practitioner" if practitioner_count >= 2 else None,
         service_request_ref=f"file:{target}#ServiceRequest",
         mode="file",
     )

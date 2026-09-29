@@ -8,3 +8,5 @@ info.md
 env/
 .env/
 .env.example
+
+*.mp4

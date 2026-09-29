@@ -1,9 +1,9 @@
 """Deterministic parsing of HL7 v2 referral messages (REF^I12).
 
 Segments used:
-  MSH  message header (control ID, sending facility)
+  MSH  message header (control ID, sending/receiving application & facility)
   RF1  referral information (priority, specialty)
-  PRD  provider data (referring provider, NPI)
+  PRD  provider data - role (PRD-1) picks referring (RP) vs referred-to (RT)
   PID  patient identification
   DG1  diagnosis (ICD-10)
   NTE  free-text notes -> handed to the LLM
@@ -15,14 +15,14 @@ from typing import Optional
 
 import hl7
 
-from .models import Diagnosis, ParsedReferral, Patient, Provider, Urgency
+from .models import Diagnosis, ParsedReferral, Patient, Provider, Priority
 
 
 class HL7ParseError(ValueError):
     """The message can't be read at all. Not retryable."""
 
 
-_PRIORITY_MAP = {"R": Urgency.ROUTINE, "U": Urgency.URGENT, "S": Urgency.STAT}
+_PRIORITY_MAP = {"R": Priority.ROUTINE, "U": Priority.URGENT, "S": Priority.STAT, "A": Priority.ASAP}
 
 
 def _field(seg: hl7.Segment, idx: int, comp: int = 1) -> Optional[str]:
@@ -36,11 +36,19 @@ def _field(seg: hl7.Segment, idx: int, comp: int = 1) -> Optional[str]:
 
 
 def _first(msg: hl7.Message, name: str) -> Optional[hl7.Segment]:
-    """safety function that wraps msg.segnment() and returns None on KeyError"""
+    """safety function that wraps msg.segnment() that returns the first matching segment and returns None on KeyError"""
     try:
         return msg.segment(name)
     except KeyError:
         return None
+
+def _all(msg: hl7.Message, name: str) -> Optional[list[hl7.Segment]]:
+    """returns all segments of this type, or None if there are none"""
+    try:
+        return msg.segments(name)
+    except KeyError:
+        return None
+
 
 
 def parse_referral(raw: str) -> ParsedReferral:
@@ -56,6 +64,11 @@ def parse_referral(raw: str) -> ParsedReferral:
     pid = _first(msg, "PID")
     if msh is None or pid is None:
         raise HL7ParseError("message is missing MSH or PID segment")
+
+    # check if referral
+    ref = _field(msh, 9)
+    if ref is None or ref != "REF":
+        raise HL7ParseError("message is not a referral type")
 
     # an empty MSH-10 raises because the ID is needed for the workflow ID
     control_id = _field(msh, 10)
@@ -81,14 +94,24 @@ def parse_referral(raw: str) -> ParsedReferral:
         phone=_field(pid, 13),
     )
 
-    provider = None
-    prd = _first(msg, "PRD")
-    if prd is not None:
-        provider = Provider(
-            family_name=_field(prd, 2, 1) or "",
-            given_name=_field(prd, 2, 2) or "",
-            npi=_field(prd, 7, 1),
-        )
+    referring_provider = None
+    referred_to_provider = None
+
+    for seg in _all(msg, "PRD") or []:
+        role = _field(seg, 1)
+        if role == "RP":
+            referring_provider = Provider(
+                family_name=_field(seg, 2, 1) or "",
+                given_name=_field(seg, 2, 2) or "",
+                npi=_field(seg, 7, 1),
+            )
+        elif role == "RT":
+            referred_to_provider = Provider(
+                family_name=_field(seg, 2, 1) or "",
+                given_name=_field(seg, 2, 2) or "",
+                npi=_field(seg, 7, 1),
+            )
+  
 
     rf1 = _first(msg, "RF1")
     priority = specialty = None
@@ -97,22 +120,26 @@ def parse_referral(raw: str) -> ParsedReferral:
         specialty = _field(rf1, 3, 2) or _field(rf1, 3, 1)
 
     diagnoses = []
-    for seg in msg.segments("DG1") if _first(msg, "DG1") is not None else []:
+    for seg in _all(msg, "DG1") or []:
         code = _field(seg, 3, 1)
         if code:
             diagnoses.append(Diagnosis(code=code, display=_field(seg, 3, 2)))
 
     notes = []
-    for seg in msg.segments("NTE") if _first(msg, "NTE") is not None else []:
+    for seg in _all(msg, "NTE") or []:
         note = _field(seg, 3)
         if note:
             notes.append(note)
 
     return ParsedReferral(
         message_control_id=control_id,
+        sending_application=_field(msh, 3),
         sending_facility=_field(msh, 4),
+        receiving_application=_field(msh, 5),
+        receiving_facility=_field(msh, 6),
         patient=patient,
-        referring_provider=provider,
+        referring_provider=referring_provider,
+        referred_to_provider=referred_to_provider,
         hl7_priority=priority,
         specialty=specialty,
         diagnoses=diagnoses,

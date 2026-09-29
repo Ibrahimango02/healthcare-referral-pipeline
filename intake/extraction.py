@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 
-from .models import ExtractedFields, ParsedReferral, Urgency
+from .models import ExtractedFields, ParsedReferral, Priority
 
 DEFAULT_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
 
@@ -29,10 +29,10 @@ _TOOL = {
                 "type": ["string", "null"],
                 "description": "One-sentence reason for referral in clinical language.",
             },
-            "urgency": {
+            "priority": {
                 "type": ["string", "null"],
-                "enum": ["routine", "urgent", "stat", None],
-                "description": "Clinical urgency implied by the notes, independent of any coded priority.",
+                "enum": ["routine", "urgent", "asap", "stat", None],
+                "description": "Clinical priority implied by the notes, independent of any coded priority.",
             },
             "suspected_conditions": {
                 "type": "array", 
@@ -50,7 +50,7 @@ _TOOL = {
                 "description": "Your confidence that the extracted fields are complete and correct.",
             },
         },
-        "required": ["requested_procedure", "urgency", "confidence", "suspected_conditions", "missing_information"],
+        "required": ["requested_procedure", "priority", "confidence", "suspected_conditions", "missing_information"],
     },
 }
 
@@ -109,11 +109,12 @@ def extract_with_heuristic(ref: ParsedReferral) -> ExtractedFields:
             break
     urgent = any(re.search(p, text) for p in _RED_FLAGS)
     missing = [] if procedure else ["requested procedure / modality"]
+    
     return ExtractedFields(
         requested_procedure=procedure,
         body_site=site,
         clinical_indication=ref.clinical_notes.split(".")[0][:200] or None,
-        urgency=Urgency.URGENT if urgent else (ref.hl7_priority or Urgency.ROUTINE),
+        priority=Priority.URGENT if urgent else (ref.hl7_priority or Priority.ROUTINE),
         suspected_conditions=[d.display for d in ref.diagnoses if d.display],
         missing_information=missing,
         confidence=0.6 if procedure else 0.3,

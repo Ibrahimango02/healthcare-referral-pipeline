@@ -12,9 +12,10 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 
-class Urgency(str, Enum):
+class Priority(str, Enum):
     ROUTINE = "routine"
     URGENT = "urgent"
+    ASAP = "asap"
     STAT = "stat"
 
 
@@ -44,10 +45,14 @@ class ParsedReferral(BaseModel):
     """What we could read deterministically from the HL7 v2 message."""
 
     message_control_id: str
-    sending_facility: Optional[str] = None
+    sending_application: Optional[str] = None  # MSH-3
+    sending_facility: Optional[str] = None  # MSH-4
+    receiving_application: Optional[str] = None  # MSH-5
+    receiving_facility: Optional[str] = None  # MSH-6
     patient: Patient
     referring_provider: Optional[Provider] = None
-    hl7_priority: Optional[Urgency] = None  # from RF1-2, may be missing
+    referred_to_provider: Optional[Provider] = None
+    hl7_priority: Optional[Priority] = None  # from RF1-2, may be missing
     specialty: Optional[str] = None  # from RF1-3
     diagnoses: list[Diagnosis] = Field(default_factory=list)
     clinical_notes: str = ""  # free text from NTE segments
@@ -59,7 +64,7 @@ class ExtractedFields(BaseModel):
     requested_procedure: Optional[str] = None
     body_site: Optional[str] = None
     clinical_indication: Optional[str] = None
-    urgency: Optional[Urgency] = None
+    priority: Optional[Priority] = None
     suspected_conditions: list[str] = Field(default_factory=list)
     missing_information: list[str] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
@@ -99,7 +104,8 @@ class IntakeStatus(str, Enum):
 
 class FhirWriteResult(BaseModel):
     patient_ref: str
-    prac_ref: str
+    referring_prac_ref: Optional[str] = None  # None when there's no referring provider with a valid NPI
+    referred_to_prac_ref: Optional[str] = None  # None when there's no referred-to provider with a valid NPI
     service_request_ref: str
     mode: str  # "server" or "file"
 
