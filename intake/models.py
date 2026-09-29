@@ -59,16 +59,37 @@ class ParsedReferral(BaseModel):
 
 
 class ExtractedFields(BaseModel):
-    """What the LLM pulled out of the free-text clinical notes."""
+    """What the LLM pulled out of the free-text clinical notes.
 
-    requested_procedure: Optional[str] = None
+    Field descriptions live here, not in extraction.py, because the Anthropic
+    tool schema is generated from this model's own JSON schema - this is the
+    single source of truth for both what fields exist and how they're
+    described to the LLM, so the two can't drift apart the way they did when
+    `urgency` was renamed to `priority` without updating the hand-written
+    schema in extraction.py.
+    """
+
+    requested_procedure: Optional[str] = Field(
+        default=None,
+        description="The exam or procedure being requested, e.g. 'abdominal ultrasound'. Null if not stated.",
+    )
     body_site: Optional[str] = None
-    clinical_indication: Optional[str] = None
-    priority: Optional[Priority] = None
+    clinical_indication: Optional[str] = Field(
+        default=None, description="One-sentence reason for referral in clinical language."
+    )
+    priority: Optional[Priority] = Field(
+        default=None,
+        description="Clinical priority implied by the notes, independent of any coded priority.",
+    )
     suspected_conditions: list[str] = Field(default_factory=list)
-    missing_information: list[str] = Field(default_factory=list)
-    confidence: float = Field(ge=0.0, le=1.0)
-    extractor: str = "unknown"  # "anthropic:<model>" or "heuristic"
+    missing_information: list[str] = Field(
+        default_factory=list,
+        description="Information a scheduler would need that the referral does not contain.",
+    )
+    confidence: float = Field(
+        ge=0.0, le=1.0, description="Your confidence that the extracted fields are complete and correct."
+    )
+    extractor: str = "unknown"  # "anthropic:<model>" or "heuristic" - set by our own code, never asked of the LLM
 
 
 class ValidationResult(BaseModel):

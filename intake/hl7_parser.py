@@ -75,14 +75,20 @@ def parse_referral(raw: str) -> ParsedReferral:
     if not control_id:
         raise HL7ParseError("MSH-10 (message control ID) is empty")
 
-    # date of birth
-    dob_raw = _field(pid, 7)
+    # Date of birth. HL7 allows PID-7 to be a full date (YYYYMMDD), or just a
+    # year+month or bare year when the day (or month) isn't known - try the
+    # most precise format first and fall back to less precise ones. A Python
+    # `date` can't represent partial precision, so a YYYYMM or YYYY value is
+    # normalized to the 1st of that month/year rather than left as None.
+    dob_raw = (_field(pid, 7) or "")[:8]
     dob = None
-    if dob_raw:
-        try:
-            dob = datetime.strptime(dob_raw[:8], "%Y%m%d").date()
-        except ValueError:
-            dob = None  # validation step will flag it
+    for length, fmt in ((8, "%Y%m%d"), (6, "%Y%m"), (4, "%Y")):
+        if len(dob_raw) >= length:
+            try:
+                dob = datetime.strptime(dob_raw[:length], fmt).date()
+                break
+            except ValueError:
+                continue  # try a shorter, less precise format
 
     patient = Patient(
         mrn=_field(pid, 3, 1) or "",

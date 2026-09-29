@@ -14,45 +14,54 @@ from .models import ExtractedFields, ParsedReferral, Priority
 
 DEFAULT_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
 
-_TOOL = {
-    "name": "record_referral_fields",
-    "description": "Record the structured fields extracted from a clinical referral.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "requested_procedure": {
-                "type": ["string", "null"],
-                "description": "The exam or procedure being requested, e.g. 'abdominal ultrasound'. Null if not stated.",
-            },
-            "body_site": {"type": ["string", "null"]},
-            "clinical_indication": {
-                "type": ["string", "null"],
-                "description": "One-sentence reason for referral in clinical language.",
-            },
-            "priority": {
-                "type": ["string", "null"],
-                "enum": ["routine", "urgent", "asap", "stat", None],
-                "description": "Clinical priority implied by the notes, independent of any coded priority.",
-            },
-            "suspected_conditions": {
-                "type": "array", 
-                "items": {"type": "string"}
-            },
-            "missing_information": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Information a scheduler would need that the referral does not contain.",
-            },
-            "confidence": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1,
-                "description": "Your confidence that the extracted fields are complete and correct.",
-            },
+# Fields the tool call must always include (even as null) rather than omit.
+# This is a prompt-design choice, not something Pydantic's own "required"
+# (has no default) can express - body_site and clinical_indication are
+# allowed to be left out entirely, everything else must be answered.
+_REQUIRED_FOR_LLM = ("requested_procedure", "priority", "confidence", "suspected_conditions", "missing_information")
+
+
+def _resolve_refs(node, defs: dict):
+    """Recursively inline any `$ref` to a `$defs` entry (e.g. the Priority
+    enum), and drop the "title"/"default" keys Pydantic adds that the LLM
+    tool schema doesn't need.
+    """
+    if isinstance(node, dict):
+        if "$ref" in node:
+            def_name = node["$ref"].rsplit("/", 1)[-1]
+            return _resolve_refs(defs[def_name], defs)
+        return {k: _resolve_refs(v, defs) for k, v in node.items() if k not in ("title", "default")}
+    if isinstance(node, list):
+        return [_resolve_refs(v, defs) for v in node]
+    return node
+
+
+def _build_tool_schema() -> dict:
+    """Derive the Anthropic tool schema from ExtractedFields itself, instead
+    of hand-duplicating its fields. This is what keeps the schema from
+    silently drifting out of sync with the model - which is exactly what
+    happened when `urgency` was renamed to `priority` here but not updated
+    in a hand-written copy of the schema.
+    """
+    schema = ExtractedFields.model_json_schema()
+    defs = schema.get("$defs", {})
+    properties = {
+        name: _resolve_refs(prop, defs)
+        for name, prop in schema["properties"].items()
+        if name != "extractor"  # set by our own code after the call, never asked of the LLM
+    }
+    return {
+        "name": "record_referral_fields",
+        "description": "Record the structured fields extracted from a clinical referral.",
+        "input_schema": {
+            "type": "object",
+            "properties": properties,
+            "required": [f for f in _REQUIRED_FOR_LLM if f in properties],
         },
-        "required": ["requested_procedure", "priority", "confidence", "suspected_conditions", "missing_information"],
-    },
-}
+    }
+
+
+_TOOL = _build_tool_schema()
 
 _SYSTEM = (
     "You extract structured data from clinical referral notes for an imaging intake team. "
