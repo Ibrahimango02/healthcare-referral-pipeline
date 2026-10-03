@@ -6,12 +6,21 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 
-from temporalio.client import Client
-from temporalio.contrib.pydantic import pydantic_data_converter
-from temporalio.worker import Worker
+from dotenv import load_dotenv
 
-from .activities import parse_hl7, extract_fields, validate_referral, write_fhir
-from .workflows import ReferralIntakeWorkflow
+# Must run before any of this project's own modules are imported below -
+# extraction.py reads ANTHROPIC_MODEL at import time (not inside a function),
+# so loading .env any later would miss it. load_dotenv() only fills in
+# variables that aren't already set, so an explicit shell export or a Docker
+# Compose `environment:` override still takes precedence over .env.
+load_dotenv()
+
+from temporalio.client import Client  # noqa: E402
+from temporalio.contrib.pydantic import pydantic_data_converter  # noqa: E402
+from temporalio.worker import Worker  # noqa: E402
+
+from .activities import parse_hl7, extract_fields, validate_referral, write_fhir  # noqa: E402
+from .workflows import ReferralIntakeWorkflow  # noqa: E402
 
 TASK_QUEUE = "referral-intake"
 

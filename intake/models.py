@@ -9,7 +9,7 @@ from datetime import date
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Priority(str, Enum):
@@ -68,6 +68,13 @@ class ExtractedFields(BaseModel):
     `urgency` was renamed to `priority` without updating the hand-written
     schema in extraction.py.
     """
+
+    # Reject unknown keys instead of the Pydantic v2 default (silently
+    # dropping them) - without this, a typo in `cli review --set foo=bar`
+    # (see workflows.py's correction merge) would silently do nothing rather
+    # than erroring, and the same applied to a stray key coming back from
+    # the LLM's tool-use response.
+    model_config = ConfigDict(extra="forbid")
 
     requested_procedure: Optional[str] = Field(
         default=None,

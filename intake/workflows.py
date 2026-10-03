@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 
@@ -98,7 +98,21 @@ class ReferralIntakeWorkflow:
                 return IntakeResult(message_control_id=mcid, status=self._status, validation=result,
                                     review=decision, detail=decision.notes or "rejected by reviewer")
             if decision.corrections:
-                extracted = ExtractedFields.model_validate({**extracted.model_dump(), **decision.corrections})
+                try:
+                    extracted = ExtractedFields.model_validate(
+                        {**extracted.model_dump(), **decision.corrections}
+                    )
+                except ValidationError as e:
+                    # A bad correction (typo'd field, wrong type, etc.) is a
+                    # clean rejection, not a crash: without this, the error
+                    # would propagate out of workflow code and fail the
+                    # workflow *task*, which Temporal retries indefinitely -
+                    # wedging the workflow instead of surfacing the mistake.
+                    self._status = IntakeStatus.REJECTED
+                    return IntakeResult(
+                        message_control_id=mcid, status=self._status, validation=result, review=decision,
+                        detail=f"reviewer correction rejected: {e}",
+                    )
                 self._extracted = extracted
 
         self._status = IntakeStatus.WRITING_FHIR

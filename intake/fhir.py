@@ -196,7 +196,7 @@ def write_bundle_to_file(bundle: dict, message_control_id: str, out_dir: str = "
     practitioner_count = sum(1 for e in bundle["entry"] if e["resource"]["resourceType"] == "Practitioner")
     return FhirWriteResult(
         patient_ref=f"file:{target}#Patient",
-        prac_ref=f"file:{target}#Practitioner" if practitioner_count >= 1 else None,
+        referring_prac_ref=f"file:{target}#Practitioner" if practitioner_count >= 1 else None,
         referred_to_prac_ref=f"file:{target}#Practitioner" if practitioner_count >= 2 else None,
         service_request_ref=f"file:{target}#ServiceRequest",
         mode="file",
